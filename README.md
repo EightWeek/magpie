@@ -292,6 +292,14 @@ Open the address from the logs or your container URL with `?k=<MAGPIE_WEB_KEY>`
 once to sign in, then add providers in the page. Anyone with that link can
 change magpie and see its keys, so keep it private.
 
+The free shared domain allows only **100 requests per minute per IP** for all
+apps on it, so this fork's page keeps same-origin API calls under 40 a minute
+per browser on `*.containers.snapdeploy.app`, shares that count between your
+tabs, lowers Usage's default refresh from 5 s to 30 s (a refresh you pick
+yourself is kept), and backs off for SnapDeploy's ten-minute window if the
+edge answers 429. A custom domain has no shared-domain limit and is the
+cleaner fix if you keep several tabs open or share an IP with other users.
+
 SnapDeploy containers have **no persistent volume**: everything under
 `/config` (providers, keys, sign-ins, settings) is lost when the task is
 replaced, sleeps or is redeployed. Configure magpie's Sync (WebDAV, S3 or a

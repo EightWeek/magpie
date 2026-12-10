@@ -6377,7 +6377,9 @@ $("#sessAll").onclick = (e) => magpie.call("sessions", "reveal", sessAgent === "
 // redrawn only on a change. The button beside it reads them now. The longer
 // ones are for a page left open all day (114514 on Discord).
 const USAGE_EVERY = [[0, "Off"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"], [300, "5 min"], [900, "15 min"], [1800, "30 min"]];
-let usageEvery = 5; // seconds; 0 is off
+// SnapDeploy's shared domain allows 100 requests a minute for every app
+// from one address; start at 30 s there instead of 5 s. A picked value stays.
+let usageEvery = /(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname) ? 30 : 5; // seconds; 0 is off
 try {
   const v = localStorage.getItem("magpie.usageEvery");
   if (USAGE_EVERY.some(([n]) => String(n) === v)) usageEvery = Number(v);

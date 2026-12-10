@@ -795,6 +795,17 @@
 <script src="plugins/otel/i18n.js"></script>
 <script src="purposes.js"></script>
 <script src="app.js"></script>
+<!-- snapGuard's 429 means "backing off", not an error toast: wrap statusErr
+     after app.js defines it and before start.js starts the first page load. -->
+<script>
+if (/(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname)) {
+  var snapStatusErr = window.statusErr;
+  if (typeof snapStatusErr === "function") window.statusErr = function (e) {
+    if (e && typeof e.message === "string" && e.message.indexOf("SnapDeploy rate limit") === 0) return;
+    return snapStatusErr.apply(this, arguments);
+  };
+}
+</script>
 <script src="plugins.js"></script>
 <script src="pluginpages.js"></script>
 <script src="context.js"></script>

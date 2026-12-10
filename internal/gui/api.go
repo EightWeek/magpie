@@ -1416,6 +1416,102 @@ func versionedPage(page []byte) []byte {
 	})
 }
 
+// snapSharedHost is SnapDeploy's free shared domain, whose edge allows 100
+// requests a minute from one address for every app on it. A couple of
+// reloads of magpie's busy page can tip that shared address into 429. A
+// custom domain has no such limit.
+func snapSharedHost(host string) bool {
+	if h, _, ok := strings.Cut(host, ":"); ok {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return host == "containers.snapdeploy.app" || strings.HasSuffix(host, ".containers.snapdeploy.app")
+}
+
+// snapGuardJS is appended only to boot.js, which the server writes on each
+// request and the core budget test skips. It runs before app.js asks for
+// anything: same-origin API calls are kept under 40 a minute per browser,
+// counted in localStorage so tabs share the budget, and a 429 locks the
+// page out until Retry-After (SnapDeploy says ten minutes) before reloading.
+// The page's own hostname is checked again so a proxy that hides Host can't
+// make this run off the shared domain.
+const snapGuardJS = `
+if (/(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname)) (function () {
+  var K = "magpie.snapGuard", W = 60000, MAX = 40, LOADS = 4, MARK = "SnapDeploy rate limit";
+  var read = function () {
+    var s = {};
+    try { s = JSON.parse(localStorage.getItem(K) || "{}") || {}; } catch {}
+    if (!Array.isArray(s.times)) s.times = [];
+    if (!Array.isArray(s.loads)) s.loads = [];
+    return s;
+  };
+  var save = function (s) { try { localStorage.setItem(K, JSON.stringify(s)); } catch {} };
+  var s = read(), t = Date.now(), until = +s.until || 0;
+  s.times = s.times.filter(function (x) { return +x > t - W; });
+  s.loads = s.loads.filter(function (x) { return +x > t - W; });
+  s.loads.push(t);
+  if (s.loads.length >= LOADS) until = Math.max(until, s.loads[0] + W);
+  if (until > t) s.until = until; else if (s.until) delete s.until;
+  save(s);
+  var shown = false;
+  var show = function (ms) {
+    if (shown) return;
+    shown = true;
+    var put = function () {
+      var d = document.createElement("div");
+      d.setAttribute("role", "status");
+      d.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:99999;padding:10px 14px;border-radius:10px;background:#222;color:#fff;font:14px system-ui";
+      function tick() {
+        var left = Math.max(0, Math.ceil((ms - Date.now()) / 1000));
+        d.textContent = "SnapDeploy is limiting this shared address; magpie retries in " + left + "s.";
+        if (!left) location.reload();
+      }
+      tick();
+      (document.body || document.documentElement).appendChild(d);
+      setInterval(tick, 1000);
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", put, { once: true });
+    else put();
+  };
+  if (until > t) show(until);
+  var fetch0 = window.fetch.bind(window);
+  var blocked = function (ms) {
+    var sec = Math.max(1, Math.ceil(ms / 1000));
+    return Promise.resolve(new Response(JSON.stringify({ error: MARK + ": retry in " + sec + "s" }), { status: 429, headers: { "Content-Type": "application/json", "Retry-After": String(sec) } }));
+  };
+  var hold = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+  window.fetch = function (input, init) {
+    var u = typeof input === "string" ? input : input && input.url ? input.url : String(input);
+    u = u.replace(/^https?:\/\/[^/]+/i, "");
+    if (!/^\/?api\//.test(u)) return fetch0(input, init);
+    var next = function () {
+      var now = Date.now(), st = read(), wait = +st.until || 0;
+      if (wait > now) return blocked(wait - now);
+      st.times = st.times.filter(function (x) { return +x > now - W; });
+      if (st.times.length >= MAX) return hold(st.times[0] + W - now).then(next);
+      st.times.push(now);
+      save(st);
+      return fetch0(input, init).then(function (r) {
+        if (r.status === 429) {
+          var a = +r.headers.get("Retry-After");
+          var ms = a > 0 ? a * 1000 : 600000;
+          var at = Date.now() + ms;
+          until = at;
+          st = read();
+          st.until = at;
+          save(st);
+          show(ms);
+          setTimeout(function () { location.reload(); }, ms + 1000);
+          return blocked(ms);
+        }
+        return r;
+      });
+    };
+    return next();
+  };
+})();
+`
+
 // Handler serves the embedded UI and the JSON API.
 // gw is the gateway this process serves, or nil when another magpie has it
 // (for now: see startBackend).
@@ -1609,6 +1705,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			if js, err := fs.ReadFile(staticFS(), "tzshim.js"); err == nil {
 				out = append(out, js...)
 			}
+		}
+		if snapSharedHost(r.Host) {
+			out = append(out, snapGuardJS...)
 		}
 		rw.Write(out)
 	})
