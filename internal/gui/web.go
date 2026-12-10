@@ -300,6 +300,17 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 	_, pk.runs = webRunKeys.Load(key)
 	own := ownPageCheck()
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		// a one-port host's health check reaches the page without a
+		// cookie or a browser's Accept header. MAGPIE_WEB_PROBE_OK is
+		// the container image's opt-in: answer the two usual probe
+		// paths with 200. They carry no settings or key: every /api
+		// route stays behind the key.
+		if os.Getenv("MAGPIE_WEB_PROBE_OK") != "" && (r.URL.Path == "/health" || r.URL.Path == "/healthz") {
+			rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			rw.WriteHeader(http.StatusOK)
+			fmt.Fprint(rw, "ok\n")
+			return
+		}
 		// a plugin's page's files: a sandboxed frame's requests carry no
 		// cookie, and its token, which only a signed-in /api hands out,
 		// is the key (servePluginPage serves nothing without a good one)
@@ -409,6 +420,15 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 			lead = ""
 		}
 		if r.Method != http.MethodGet || !strings.Contains(r.Header.Get("Accept"), "text/html") {
+			// a platform that probes the page's root, not /health,
+			// gets 200 there: only the sign-in page, nothing behind
+			// it, and every /api route still needs the key
+			if os.Getenv("MAGPIE_WEB_PROBE_OK") != "" && r.Method == http.MethodGet && r.URL.Path == "/" {
+				rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				rw.WriteHeader(http.StatusOK)
+				fmt.Fprint(rw, "ok\n")
+				return
+			}
 			http.Error(rw, lead+why, http.StatusUnauthorized)
 			return
 		}

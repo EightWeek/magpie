@@ -39,6 +39,27 @@ func TestWebProxyLink(t *testing.T) {
 	}
 }
 
+// A one-port host injects PORT and sends traffic and its health check to
+// it. The listener only follows it when the image opts in, so a PORT set
+// for an unrelated reason never moves a desktop user's page off loopback.
+func TestWebListenAddr(t *testing.T) {
+	t.Setenv("MAGPIE_WEB_PROBE_OK", "")
+	t.Setenv("PORT", "8080")
+	if got := webListenAddr(); got != webAddr {
+		t.Fatalf("without opt-in: %q, want %q", got, webAddr)
+	}
+	t.Setenv("MAGPIE_WEB_PROBE_OK", "1")
+	if got, want := webListenAddr(), "0.0.0.0:8080"; got != want {
+		t.Fatalf("PORT=8080: %q, want %q", got, want)
+	}
+	for _, p := range []string{"", "0", "65536", "port", "80x"} {
+		t.Setenv("PORT", p)
+		if got := webListenAddr(); got != webAddr {
+			t.Errorf("PORT=%q: %q, want %q", p, got, webAddr)
+		}
+	}
+}
+
 // `magpie web` opens the app's page when the app serves it on the port it
 // would take, and starts its own on any other.
 func TestWebSamePort(t *testing.T) {

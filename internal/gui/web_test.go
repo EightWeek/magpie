@@ -91,6 +91,43 @@ func TestWebCookieSecureOverTLS(t *testing.T) {
 	}
 }
 
+// A one-port host's health check has no key, no cookie and no browser
+// Accept header. With the image's opt-in it gets 200 from the probe paths
+// and the home page; /api stays locked, and without the opt-in nothing
+// changes.
+func TestWebProbe(t *testing.T) {
+	h := webHandler("3430", "key", "", nil, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { rw.WriteHeader(http.StatusTeapot) }))
+	do := func(target string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", target, nil))
+		return rec
+	}
+	t.Setenv("MAGPIE_WEB_PROBE_OK", "")
+	for _, p := range []string{"/health", "/healthz", "/"} {
+		if c := do(p).Code; c != http.StatusUnauthorized {
+			t.Fatalf("no opt-in, %s: %d", p, c)
+		}
+	}
+	t.Setenv("MAGPIE_WEB_PROBE_OK", "1")
+	for _, p := range []string{"/health", "/healthz", "/"} {
+		if c := do(p).Code; c != http.StatusOK {
+			t.Errorf("probe %s: %d", p, c)
+		}
+	}
+	// the sign-in page is still what a browser sees, and the API's key
+	// is still required
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Accept", "text/html")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), webSignInPath) {
+		t.Fatalf("browser home: %d %s", rec.Code, rec.Body.String())
+	}
+	if c := do("/api/state").Code; c != http.StatusUnauthorized {
+		t.Errorf("probed API: %d", c)
+	}
+}
+
 func TestWebKey(t *testing.T) {
 	t.Setenv("MAGPIE_WEB_KEY", "")
 	a, fixed, err := webKey()

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,23 @@ import (
 // webAddr is where `magpie web` listens unless told: beside the gateway.
 const webAddr = "127.0.0.1:3430"
 
+// webListenAddr is where the page listens before an --addr on the command
+// line says otherwise. A one-port host (SnapDeploy and the like) injects
+// PORT and routes both traffic and its health check there;
+// MAGPIE_WEB_PROBE_OK is the image's opt-in to that contract. A bad PORT
+// is never a reason to listen somewhere the host won't look.
+func webListenAddr() string {
+	if os.Getenv("MAGPIE_WEB_PROBE_OK") == "" {
+		return webAddr
+	}
+	if p := os.Getenv("PORT"); p != "" {
+		if n, err := strconv.Atoi(p); err == nil && n > 0 && n <= 65535 {
+			return "0.0.0.0:" + p
+		}
+	}
+	return webAddr
+}
+
 // webCmd: magpie web [--addr host:port] [--lan] [--no-open] [--gateway]
 // [--tls-cert <file> --tls-key <file>] —
 // the app's window in a browser, for a computer that can't show the app;
@@ -32,7 +50,7 @@ func webCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	addr, lan, open := webAddr, false, true
+	addr, lan, open := webListenAddr(), false, true
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--addr" && i+1 < len(args):

@@ -273,6 +273,33 @@ Find them under Plugins › Discover › Gateway middleware. See [Gateway middle
 | **[Docker](https://usemagpie.ai/docs/docker)** | Run `ghcr.io/yetone/magpie` on a server or a NAS and manage it from the web UI |
 | **Sync** | Back up to a file, or sync machines over WebDAV (Nutstore, Nextcloud…), S3, or an encrypted GitHub repository backup |
 
+### Deploy to SnapDeploy
+
+This fork's `Dockerfile` starts `magpie web` on the single port SnapDeploy
+routes (`3430`, passed in as `PORT`), with `/health` and `/healthz` answered
+without a key so the platform can see the task is up. Connect the repository
+and deploy `main`. The page follows whatever container port SnapDeploy
+injects as `PORT`; the gateway's `/v1` routes share that same port.
+
+Set these container environment variables before the first deploy:
+
+| Variable | Why |
+| :-- | :-- |
+| `MAGPIE_WEB_KEY` | A fixed sign-in key (at least 16 letters, digits or `-._~`; `openssl rand -hex 16` makes one). Without it a new key is printed to the logs on every restart and old links stop working. |
+| `MAGPIE_PUBLIC_URL` | The `https://…containers.snapdeploy.app` address, so the page prints a link you can open and agents are told where the gateway is. |
+
+Open the address from the logs or your container URL with `?k=<MAGPIE_WEB_KEY>`
+once to sign in, then add providers in the page. Anyone with that link can
+change magpie and see its keys, so keep it private.
+
+SnapDeploy containers have **no persistent volume**: everything under
+`/config` (providers, keys, sign-ins, settings) is lost when the task is
+replaced, sleeps or is redeployed. Configure magpie's Sync (WebDAV, S3 or a
+private GitHub repository) before adding accounts, or expect to set them up
+again after a restart. Free-tier containers sleep after 15 minutes idle and
+have 512 MB of memory; use Always-On / Medium if the first start runs out of
+memory or you need agents to reach the gateway without waking it.
+
 ### Also
 
 - **Library**: write instructions, MCP servers, skills and subagents once; magpie writes them into each agent's files in its format, and removes only what it wrote.

@@ -80,14 +80,23 @@ ENV HOME=/config/home \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     UV_PYTHON_PREFERENCE=only-managed \
     UV_PYTHON=3.14 \
-    MAGPIE_ADDR=0.0.0.0:3425
+    MAGPIE_ADDR=0.0.0.0:3425 \
+    MAGPIE_WEB_PROBE_OK=1
 
 VOLUME /config
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/magpie", "healthcheck"]
 
-EXPOSE 3425 3430
+# One port only: the web page answers the gateway's client routes on the
+# same port (gui.onePort), so a host with a single published port has both
+# the UI and the API. SnapDeploy reads this EXPOSE to pick PORT and sends
+# both traffic and its health check to it.
+EXPOSE 3430
 
 ENTRYPOINT ["/magpie"]
-CMD ["serve"]
+# `magpie serve` is the gateway alone, with no page. Start `magpie web`
+# instead: it serves the page and, through onePort, the gateway's /v1
+# routes on that same port. With MAGPIE_WEB_PROBE_OK set above, web takes
+# its listen port from the PORT that one-port hosts inject (3430 here).
+CMD ["web", "--no-open"]
