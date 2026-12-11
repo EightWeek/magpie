@@ -118,6 +118,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // a dialog opened and closed keeps every logo on the page
         await page.evaluate(() => document.querySelectorAll("#providers .ic, #addSheet .ic").forEach((e) => { e.dataset.was = "1"; }));
+        // the vendor / relay / local presets are folded away until asked
+        // for, so open them to have the deepseek tile to click
+        await page.locator("#addSheet .add-more-btn").click();
+        await page.locator('#addSheet .tile[data-pick="deepseek"]').waitFor();
         const count = await page.locator("#providers .ic, #addSheet .ic").count();
         await page.locator('#addSheet .tile[data-pick="deepseek"]').click();
         await page.locator("#modal .editor").waitFor();

@@ -96,6 +96,16 @@ let advanced = null; // { of, open }: the editor's Advanced as it was opened or 
 // what the editor edits (editing), not its draft: a move to the plugin or a
 // refresh made under it starts a new draft, and the fold stays as left
 let adding = false; // the preset sheet is open
+// the vendor / relay / local presets, folded away until asked for: only the
+// subscriptions and another computer's magpie are drawn at once, so the
+// shared snapdeploy address stays under its request rate (a busy page's
+// reloads could tip it into 429). Kept per browser, and open while searching.
+let showMorePresets = false;
+// how many of the folded presets are drawn once they are opened: a batch at
+// a time, so opening the sheet never draws every vendor, relay and local
+// preset (and asks for all their icons) at once — a shared host's 429.
+const PRESET_BATCH = 30;
+let presetShown = PRESET_BATCH;
 // the partners counted as shown since the sheet opened: once an opening,
 // however often it is drawn (countPartner)
 let partnersCounted = null;
@@ -6376,6 +6386,14 @@ $("#foldOff").onclick = () => {
   renderProviders();
 };
 
+// The list's rows are drawn a batch at a time, not all at once (#429 on a
+// shared host): the first PROV_BATCH on rows, then Show more adds the next.
+// While searching or with an editor open, every row is drawn, so the filter
+// and the editor still find theirs. Kept growing in a run, reset on a fresh
+// list read so a long list never stays fully drawn on a reload.
+const PROV_BATCH = 30;
+let provShown = PROV_BATCH;
+
 // One row per provider: logo, name, the agents pointed at it, key status.
 // Everything else lives in the editor, a dialog over the page.
 let providersBehind = false;
@@ -6421,9 +6439,15 @@ function renderProviders(quiet) {
   provPrefMount = null;
   $("#foldOff").title = t(offFolded ? "Show the providers turned off" : "Fold the providers turned off away");
   let dialog = null; // the editor, if one is open
+  // a batch at a time, unless searching or an editor is open, which draws
+  // every row (the filter and the editor must find theirs)
+  const allDrawn = !!pvQuery || editing !== null || adding;
+  let shownRows = 0, hiddenRows = 0;
   for (const p of providers.providers) {
-    const list = p.off ? offList : onList;
     const open = editing === p.id;
+    if (!allDrawn && !open && shownRows >= provShown) { hiddenRows++; continue; }
+    shownRows++;
+    const list = p.off ? offList : onList;
     const row = el("div", "row provider" + (open ? " selected" : "") + (p.off ? " off" : ""));
     row.dataset.id = p.id;
     const who = el("div", "who");
@@ -6510,6 +6534,22 @@ function renderProviders(quiet) {
     list.append(row);
     if (open) dialog = renderEditor(p);
   }
+  // the rest of the rows behind Show more: a long list is drawn a batch at a
+  // time, so the page never lays out hundreds of rows at once (a shared
+  // host's 429 on a busy page). While searching or editing, every row is
+  // drawn and nothing is held back.
+  const moreBox = $("#pvMore");
+  moreBox.replaceChildren();
+  moreBox.hidden = !hiddenRows;
+  if (hiddenRows) {
+    const more = el("button", "text action pv-more-btn", t("Show more providers ({n})", { n: hiddenRows }));
+    more.setAttribute("aria-expanded", "false");
+    more.onclick = () => { provShown += PROV_BATCH; renderProviders(); };
+    moreBox.append(more);
+  }
+  // the batch grows only while the page is drawn plain: a search or an open
+  // editor drew every row and must not leave the list fully open afterwards
+  else if (!allDrawn) provShown = Math.max(PROV_BATCH, shownRows);
   self.pvGroups?.();
   findProviders();
   // while picking (pvpick.js), its rows and bar take the place of these
@@ -7444,15 +7484,77 @@ function renderAdd() {
       }
     }
     // another computer's magpie is no relay: a heading of its own, after
-    // this machine's (Avalon on Discord didn't find it among the relays)
-    for (const [kind, title, hint] of [["vendor", "Vendors", "the makers' own APIs"], ["relay", "Relays", "one key, many vendors"], ["local", "On this machine", ""], ["remote", "Another computer's magpie", "shared on its network"]]) {
-      // a vendor's China endpoint is a preset of its own: one row with the global one
-      const rows = providers.presets.filter((p) => p.kind === kind && !globalOf(p))
-        .map((p) => [p, chinaOf(p)]).filter(([p, cn]) => hit(p) || (cn && hit(cn)));
+    // this machine's (Avalon on Discord didn't find it among the relays).
+    // The vendor / relay / local presets are folded away until asked for, so
+    // a busy page draws fewer tiles and their icons are never fetched — the
+    // shared snapdeploy address stays under its request rate. Searching
+    // shows every kind at once. The order is kept: vendor, relay, local,
+    // then remote, with the first three inside the collapsible box.
+    const kinds = [["vendor", "Vendors", "the makers' own APIs"], ["relay", "Relays", "one key, many vendors"], ["local", "On this machine", ""], ["remote", "Another computer's magpie", "shared on its network"]];
+    const rowsOf = (kind) => providers.presets.filter((p) => p.kind === kind && !globalOf(p))
+      .map((p) => [p, chinaOf(p)]).filter(([p, cn]) => hit(p) || (cn && hit(cn)));
+    const moreOn = showMorePresets || !!f;
+    let moreTiles = 0;
+    // the box the folded kinds draw into, before the remote heading. Open,
+    // a batch is drawn at a time, never every vendor, relay and local at
+    // once: their tiles' icons are asked for only as they are drawn, so the
+    // shared snapdeploy address stays under its request rate. Searching
+    // draws every match, so the filter sees them all.
+    const later = kinds.filter(([kind]) => kind !== "remote");
+    const heavyRows = []; // [{ kind, title, hint, pr, cn }], kinds in order
+    for (const [kind, title, hint] of later) {
+      for (const [pr, cn] of rowsOf(kind)) heavyRows.push({ kind, title, hint, pr, cn });
+    }
+    moreTiles = heavyRows.length;
+    const heavyShown = f ? heavyRows.length : Math.min(heavyRows.length, presetShown);
+    if (heavyShown) {
+      any = true;
+      if (moreOn) {
+        const moreGrid = el("div", "add-more");
+        tiles.append(moreGrid);
+        let drawn = 0, openK = null, openG = null;
+        for (let i = 0; i < heavyShown; i++) {
+          const h = heavyRows[i];
+          // a kind's heading at its first row of this batch
+          if (h.kind !== openK) {
+            openK = h.kind;
+            const k = el("div", "kind");
+            k.append(el("b", "", t(h.title)));
+            if (h.hint) k.append(el("span", "", t(h.hint)));
+            openG = el("div", "grid");
+            moreGrid.append(k, openG);
+          }
+          openG.append(h.cn ? pairTile(h.pr, h.cn) : tile(h.pr));
+          drawn++;
+        }
+        // the rest behind Load more, drawn only then
+        const rest = heavyRows.length - heavyShown;
+        if (rest > 0 && !f) {
+          const more = el("button", "text action add-more-btn", t("Load more providers ({n})", { n: rest }));
+          more.onclick = () => { presetShown += PRESET_BATCH; drawTiles(); };
+          moreGrid.append(more);
+        }
+      } else if (!f) {
+        presetShown = PRESET_BATCH;
+      }
+    }
+    // remote is drawn at once, after the folded kinds (or on its own when
+    // they are folded away)
+    for (const [kind, title, hint] of kinds.filter(([kind]) => kind === "remote")) {
+      const rows = rowsOf(kind);
       if (!rows.length) continue;
       any = true;
       const grid = section(title, hint);
       for (const [pr, cn] of rows) grid.append(cn ? pairTile(pr, cn) : tile(pr));
+    }
+    if (moreTiles) {
+      any = true;
+      if (!f) {
+        const btn = el("button", "text action add-more-btn", t(showMorePresets ? "Show fewer providers" : "Show more providers ({n})", { n: moreTiles }));
+        btn.setAttribute("aria-expanded", String(showMorePresets));
+        btn.onclick = () => { showMorePresets = !showMorePresets; presetShown = PRESET_BATCH; drawTiles(); };
+        tiles.append(btn);
+      }
     }
     if (!any) {
       const none = el("div", "none");

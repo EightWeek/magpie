@@ -4085,6 +4085,12 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 /* stepping aside it fades, then goes; back, it is there at once, so the
    focus can go to it as the sheet closes */
 #view-providers .after-list.away { opacity: 0; visibility: hidden; transition: opacity .18s ease, visibility 0s .18s; }
+/* Show more providers, at the foot of the batch the page draws: a long list
+   is drawn a batch at a time, so the page never lays out hundreds of rows
+   at once (a shared host's 429 on a busy page) */
+#view-providers .pv-more { display: flex; justify-content: center; padding: 6px 4px 0; }
+#view-providers .pv-more .pv-more-btn { color: var(--accent); }
+#view-providers .pv-more .pv-more-btn:hover { background: var(--accent-soft); }
 #movable { margin: 0 0 10px; }
 /* a built-in subscription a community plugin can run: an outlined amber
    word, apart from the filled "sponsored" */
@@ -4211,6 +4217,12 @@ body.window .ag-sk-icon { width: 22px; height: 22px; border-radius: 6px; }
 .sheet .grid:has(> .tile.two) { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 12px; }
 .tile .have { flex: none; width: 6px; height: 6px; border-radius: 3px; background: var(--green); }
 .tile .cnt { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* the vendor / relay / local presets, folded away until asked for: only the
+   subscriptions and another computer's magpie are drawn at once, so the
+   shared snapdeploy address stays under its request rate */
+.sheet .add-more { border-top: 1px solid var(--line-2); margin-top: 6px; }
+.sheet .add-more-btn { margin: 14px 8px 4px; align-self: flex-start; color: var(--accent); }
+.sheet .add-more-btn:hover { background: var(--accent-soft); }
 .sheet .row-head .custom { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
 .sheet .row-head .custom:hover, .sheet .row-head .custom.on { color: var(--accent); background: var(--accent-soft); }
 .sheet .add-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }

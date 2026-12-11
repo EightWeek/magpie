@@ -137,7 +137,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert(db.x + db.width <= tb.x + tb.width && db.x >= nb2.x + nb2.width, "the long name's dot inside its tile, after the name");
         assert(db.y + db.height / 2 >= nb2.y && db.y + db.height / 2 <= nb2.y + nb2.height, "the long name's dot on its line");
         await taken.locator(".n").evaluate((n) => { n.textContent = "Taken"; });
-        // a sponsored built-in preset keeps its badge where it is
+        // a sponsored built-in preset keeps its badge where it is; the
+        // vendor / relay presets are folded away, so open them first
+        await sheet.locator(".add-more-btn").click();
+        await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
         assert.equal(await sheet.locator(".tile", { hasText: "OpenRouter" }).locator(".badge").count(), 1);
 
         // the tagline finds it

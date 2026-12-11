@@ -57,10 +57,14 @@ function server(lang, list = providers) {
 const L = {
   en: {
     kinds: [["Subscriptions", "sign in, no key"], ["Vendors", "the makers' own APIs"], ["Relays", "one key, many vendors"], ["On this machine", ""]],
+    collapsed: [["Subscriptions", "sign in, no key"]],
+    more: "Show more providers", fewer: "Show fewer providers",
     regionField: "Region", china: "China", custom: "Custom provider", customHint: "any OpenAI or Anthropic compatible URL",
   },
   zh: {
     kinds: [["订阅", "登录即可，无需密钥"], ["供应商", "模型厂商的 API"], ["中转", "一个密钥，多家模型"], ["本机", ""]],
+    collapsed: [["订阅", "登录即可，无需密钥"]],
+    more: "显示更多供应商", fewer: "收起供应商",
     regionField: "区域", china: "中国", custom: "自定义供应商", customHint: "任意 OpenAI / Anthropic 兼容的 URL",
   },
 };
@@ -93,9 +97,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await sheet.locator(".tile").first().waitFor();
         await sheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
 
-        // the sections, each a name and a word on what it is
+        // the sections, each a name and a word on what it is. The vendor /
+        // relay / local presets are folded away until asked for, so only
+        // Subscriptions is drawn at once; Show more providers brings the
+        // rest in, their icons fetched only then.
         const kinds = await sheet.locator(".kind").evaluateAll((ks) => ks.map((k) => [k.querySelector("b").textContent, k.querySelector("span")?.textContent || ""]));
-        assert.deepEqual(kinds, w.kinds);
+        assert.deepEqual(kinds, w.collapsed, "only Subscriptions is drawn at once");
+        const moreBtn = sheet.locator(".add-more-btn");
+        assert.equal(await moreBtn.count(), 1, "Show more providers is offered");
+        assert.match(await moreBtn.textContent(), new RegExp(w.more));
+        await moreBtn.click();
+        await sheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+        const kindsOpen = await sheet.locator(".kind").evaluateAll((ks) => ks.map((k) => [k.querySelector("b").textContent, k.querySelector("span")?.textContent || ""]));
+        assert.deepEqual(kindsOpen, w.kinds, "Show more draws every kind");
+        assert.match(await sheet.locator(".add-more-btn").textContent(), new RegExp(w.fewer));
 
         // rows: no frame, no second line, three to a line
         const rows = sheet.locator(".tile");

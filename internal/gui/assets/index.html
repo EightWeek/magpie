@@ -167,6 +167,7 @@
   <div class="list" id="providers"></div>
   <div class="row-head off-head" id="offHead" hidden><button class="fold" id="foldOff" aria-expanded="false" aria-controls="offProviders"><span class="label" data-t>Turned off</span><span class="note" id="offCount"></span></button></div>
   <div class="list" id="offProviders" hidden></div>
+  <div class="pv-more" id="pvMore" hidden></div>
   <div id="excluded"></div>
   <div class="after-list">
     <button class="text" id="addProvider" data-t>＋ Add provider</button>
@@ -805,6 +806,94 @@ if (/(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname)) {
     return snapStatusErr.apply(this, arguments);
   };
 }
+</script>
+<!-- On SnapDeploy's shared domain every app on it shares 100 requests a
+     minute from one address, and a page with a long list drew a mask probe
+     or an <img> for every row at once — enough icons to tip that address
+     into 429. Lazy-load them: an <img> is asked for near the screen
+     (loading="lazy"), and a mono logo's probe only once its row is near
+     the screen. A custom domain has no such limit. app.js is wrapped here,
+     not touched: the core script budget has no room and this isn't core. -->
+<script>
+if (/(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname)) (function () {
+  var icon0 = window.icon;
+  if (typeof icon0 !== "function") return;
+  // every picture in a long list is asked for near the screen (app.js's own
+  // lazy: the <img> it draws gets loading="lazy")
+  window.icon = function (name, lazy) { return icon0(name, true); };
+  var mask0 = window.maskSpan;
+  if (typeof mask0 !== "function") return;
+  // a mono logo is a CSS mask, which has no loading="lazy": the probe that
+  // preloads it (and learns if it failed) is asked for only once the row is
+  // near the screen, so the whole list doesn't ask at once. The row's slot
+  // stays empty until then, and paints when the probe is asked for.
+  if (!("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (es) {
+    for (var i = 0; i < es.length; i++) {
+      var e = es[i];
+      if (e.isIntersecting) { io.unobserve(e.target); e.target.__go(); }
+    }
+  }, { rootMargin: "400px 0px" });
+  window.maskSpan = function (src, failed) {
+    var ph = el("span", "");
+    // a zero-size target never intersects, so the probe would never be
+    // asked for (the add-provider tiles' .ic gives its logo no size): give
+    // the placeholder the slot's area, and the probe fires when it is near
+    ph.style.display = "block";
+    ph.style.width = "100%";
+    ph.style.height = "100%";
+    ph.__go = function () { ph.replaceWith(mask0(src, failed)); };
+    io.observe(ph);
+    return ph;
+  };
+})();
+</script>
+<!-- The add-provider sheet drew every vendor, relay and on-this-machine
+     group at once, their logos among the requests that tip the shared
+     address into 429. Show Subscriptions and Another computer's magpie
+     first; the rest stay folded behind one button, their logos asked for
+     only once they are needed. app.js is not touched (no budget to). -->
+<script>
+if (/(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname) || /^(127\.0\.0\.1|localhost)$/i.test(location.hostname)) (function () {
+  var HEAVY = { Vendors: 1, "供应商": 1, "供應商": 1, Relays: 1, "中转": 1, "中轉": 1, "On this machine": 1, "本机": 1, "本機": 1 };
+  var zh = (document.documentElement.lang || "").toLowerCase().indexOf("zh") === 0;
+  var LABEL = zh ? "显示更多供应商…" : "Show more providers…";
+  var sheet = document.querySelector("#addSheet");
+  if (!sheet) return;
+  function apply() {
+    var tiles = sheet.querySelector(".tiles");
+    if (!tiles) return;
+    // app.js's own folding draws the vendor / relay / local groups behind
+    // its Show more providers button (and never creates their tiles until
+    // asked for, so their icons are never fetched): let it, not this
+    if (tiles.querySelector(".add-more") || tiles.querySelector(".add-more-btn")) return;
+    var kinds = tiles.querySelectorAll(".kind"), heavy = [];
+    for (var i = 0; i < kinds.length; i++) {
+      var b = kinds[i].querySelector("b");
+      if (b && HEAVY[b.textContent.trim()]) heavy.push(kinds[i]);
+    }
+    if (!heavy.length) return;
+    var find = sheet.querySelector(".find");
+    var shown = tiles.getAttribute("data-snap-heavy") === "1" || (find && find.value.trim() !== "");
+    for (var j = 0; j < heavy.length; j++) {
+      var k = heavy[j], g = k.nextElementSibling;
+      k.style.display = shown ? "" : "none";
+      if (g && g.className.indexOf("grid") >= 0) g.style.display = shown ? "" : "none";
+    }
+    var btn = tiles.querySelector(".snap-more");
+    if (shown) { if (btn) btn.remove(); return; }
+    if (btn) return;
+    btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "snap-more text";
+    btn.textContent = LABEL;
+    btn.style.margin = "8px 2px 2px";
+    btn.onclick = function () { tiles.setAttribute("data-snap-heavy", "1"); apply(); };
+    heavy[0].parentNode.insertBefore(btn, heavy[0]);
+  }
+  new MutationObserver(apply).observe(sheet, { childList: true, subtree: true });
+  apply();
+})();
 </script>
 <script src="plugins.js"></script>
 <script src="pluginpages.js"></script>

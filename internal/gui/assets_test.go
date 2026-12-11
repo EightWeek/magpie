@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"strings"
 	"testing"
 )
 
@@ -49,5 +50,24 @@ func TestAssetTypesHoldAgainstTheRegistry(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
 		t.Errorf("/ served as %q", got)
+	}
+}
+
+// The shared-domain backoff answers like 429 to stop a request, so app.js's
+// catch would turn it into an error toast on every page, Providers
+// included. The filter must sit after app.js's statusErr is defined and
+// before start.js starts the first load, or the Providers page's burst of
+// state/providers/upstream reads pops the toast before it is wrapped.
+func TestSnapDeployStatusFilterLoadsBeforeStart(t *testing.T) {
+	page, err := fs.ReadFile(staticFS(), "index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(page)
+	app := strings.Index(s, `<script src="app.js"></script>`)
+	filter := strings.Index(s, `"SnapDeploy rate limit"`)
+	start := strings.Index(s, `<script src="start.js"></script>`)
+	if app < 0 || filter < 0 || start < 0 || !(app < filter && filter < start) {
+		t.Fatalf("status filter must sit between app.js and start.js: app=%d filter=%d start=%d", app, filter, start)
 	}
 }

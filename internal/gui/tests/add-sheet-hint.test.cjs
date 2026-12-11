@@ -80,6 +80,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.goto("http://magpie.test/?view=providers");
           await page.locator("#addProvider").click();
           const sheet = page.locator("#addSheet");
+          // the vendor / relay / local presets are folded away until asked
+          // for, so open them and load every batch to have the long list to
+          // scroll
+          await sheet.locator(".add-more-btn").waitFor();
+          await sheet.locator(".add-more-btn").click();
+          for (;;) {
+            const more = sheet.locator(".add-more .add-more-btn");
+            if (!(await more.count())) break;
+            await more.click();
+          }
           await sheet.locator(".tile").first().waitFor();
           await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
           const long = await page.evaluate(() => t("Find a vendor, or paste a URL and key…"));

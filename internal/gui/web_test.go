@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -254,6 +255,60 @@ func TestWebGuardBookmark(t *testing.T) {
 	for _, back := range []string{"https://evil.example/", "//evil.example/", `/\evil.example`, "javascript:alert(1)", "", webSignInPath, "/a\r\nSet-Cookie: x=1"} {
 		if l := post(key, back).Header().Get("Location"); l != "/" {
 			t.Fatalf("back %q went to %q", back, l)
+		}
+	}
+}
+
+func TestSnapSharedHost(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		want bool
+	}{
+		{"", false},
+		{"localhost", false},
+		{"magpie.example.com", false},
+		{"containers.snapdeploy.app", true},
+		{"magpie-abc.containers.snapdeploy.app", true},
+		{"magpie-abc.containers.snapdeploy.app:443", true},
+		{"MAGPIE-ABC.CONTAINERS.SNAPDEPLOY.APP.", true},
+		{"evilcontainers.snapdeploy.app", false},
+		{"containers.snapdeploy.app.evil.example", false},
+	} {
+		if got := snapSharedHost(tc.host); got != tc.want {
+			t.Errorf("snapSharedHost(%q) = %v, want %v", tc.host, got, tc.want)
+		}
+	}
+}
+
+// SnapDeploy's shared domain allows 100 requests a minute from one address
+// for every app on it. The guard has to be in boot.js, before app.js starts
+// polling, and must not go to a local or desktop page.
+func TestBootGuardsSnapDeploySharedDomain(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	srv := webPageHandler(t, webHost{}, nil)
+	boot := func(host string) string {
+		r := httptest.NewRequest("GET", "/boot.js", nil)
+		r.Host = host
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, r)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d", host, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	for _, host := range []string{"localhost", "magpie.example.com"} {
+		if got := boot(host); strings.Contains(got, "magpie.snapGuard") {
+			t.Errorf("%s got the shared-domain guard: %.200s", host, got)
+		}
+	}
+	shared := boot("magpie-abc.containers.snapdeploy.app")
+	for _, want := range []string{"magpie.snapGuard", "SnapDeploy rate limit", "Retry-After", "window.fetch", `containers\.snapdeploy\.app`} {
+		if !strings.Contains(shared, want) {
+			t.Errorf("shared boot.js has no %q: %.300s", want, shared)
 		}
 	}
 }

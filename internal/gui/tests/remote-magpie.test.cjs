@@ -92,6 +92,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=providers");
         await page.locator("#addProvider").click();
         const sheet = page.locator("#addSheet");
+        // Remote magpie is drawn at once; the vendor / relay / local
+        // presets are folded away until asked for, so open them to see the
+        // heading's place after On this machine
+        await sheet.locator(".tile .n", { hasText: /^Remote magpie$/ }).waitFor();
+        await sheet.locator(".add-more-btn").click();
+        await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
         await sheet.locator(".tile .n", { hasText: /^OpenRouter$/ }).waitFor();
         const all = await sections(page);
         const at = all.findIndex(([b]) => b === h.remote[0]);
