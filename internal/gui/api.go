@@ -1341,6 +1341,24 @@ func revalidated(next http.Handler) http.Handler {
 		// or none, is asked for again as before.
 		if v := r.URL.Query().Get("v"); v != "" && v == hex.EncodeToString(sum[:6]) {
 			rw.Header().Set("Cache-Control", "max-age=31536000, immutable")
+		} else if snapSharedHost(r.Host) && r.URL.Query().Get("v") == "" {
+			// SnapDeploy's shared domain allows 100 requests/minute/IP for
+			// every app on it. Two kinds of file have no ?v= of their own and
+			// were revalidated — even a 304 — on every reload or menu switch:
+			// vendor logos (<img src="icons/name.svg">) and scripts the page
+			// pulls in on demand with import("./part.js"). A round of menu
+			// switches was a burst of tens of requests that tipped the shared
+			// address into 429. Keep these briefly so a repeat visit asks for
+			// none: icons for a day (they rarely change), on-demand parts for
+			// five minutes (a new version's changed bytes still land soon).
+			// The page's own scripts are hash-versioned and stay immutable;
+			// other hosts keep the plain no-cache above, so nothing there is
+			// held back.
+			if strings.HasPrefix(name, "icons/") {
+				rw.Header().Set("Cache-Control", "public, max-age=86400, immutable")
+			} else if strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css") {
+				rw.Header().Set("Cache-Control", "public, max-age=300")
+			}
 		}
 		if r.URL.Path == "/" {
 			rw.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -1430,14 +1448,17 @@ func snapSharedHost(host string) bool {
 
 // snapGuardJS is appended only to boot.js, which the server writes on each
 // request and the core budget test skips. It runs before app.js asks for
-// anything: same-origin API calls are kept under 40 a minute per browser,
-// counted in localStorage so tabs share the budget, and a 429 locks the
+// anything: same-origin API calls are kept under 30 a minute per browser and
+// a whole page load at most once a minute, counted in localStorage so tabs share the
+// budget. The page's own icons are served with a long max-age (revalidated)
+// so a reload doesn't re-ask for them; together these keep one browser well
+// under SnapDeploy's shared-domain 100 requests/minute/IP. A 429 locks the
 // page out until Retry-After (SnapDeploy says ten minutes) before reloading.
 // The page's own hostname is checked again so a proxy that hides Host can't
 // make this run off the shared domain.
 const snapGuardJS = `
 if (/(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname)) (function () {
-  var K = "magpie.snapGuard", W = 60000, MAX = 40, LOADS = 4, MARK = "SnapDeploy rate limit";
+  var K = "magpie.snapGuard", W = 60000, MAX = 30, LOADS = 1, MARK = "SnapDeploy rate limit";
   var read = function () {
     var s = {};
     try { s = JSON.parse(localStorage.getItem(K) || "{}") || {}; } catch {}
