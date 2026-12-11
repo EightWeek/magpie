@@ -1449,7 +1449,7 @@ func snapSharedHost(host string) bool {
 // snapGuardJS is appended only to boot.js, which the server writes on each
 // request and the core budget test skips. It runs before app.js asks for
 // anything: same-origin API calls are kept under 30 a minute per browser and
-// a whole page load at most once a minute, counted in localStorage so tabs share the
+// whole page loads to two a minute, counted in localStorage so tabs share the
 // budget. The page's own icons are served with a long max-age (revalidated)
 // so a reload doesn't re-ask for them; together these keep one browser well
 // under SnapDeploy's shared-domain 100 requests/minute/IP. A 429 locks the
@@ -1458,7 +1458,7 @@ func snapSharedHost(host string) bool {
 // make this run off the shared domain.
 const snapGuardJS = `
 if (/(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname)) (function () {
-  var K = "magpie.snapGuard", W = 60000, MAX = 30, LOADS = 1, MARK = "SnapDeploy rate limit";
+  var K = "magpie.snapGuard", W = 60000, MAX = 30, LOADS = 2, MARK = "SnapDeploy rate limit";
   var read = function () {
     var s = {};
     try { s = JSON.parse(localStorage.getItem(K) || "{}") || {}; } catch {}
@@ -1471,7 +1471,11 @@ if (/(^|\.)containers\.snapdeploy\.app$/i.test(location.hostname)) (function () 
   s.times = s.times.filter(function (x) { return +x > t - W; });
   s.loads = s.loads.filter(function (x) { return +x > t - W; });
   s.loads.push(t);
-  if (s.loads.length >= LOADS) until = Math.max(until, s.loads[0] + W);
+  // LOADS is how many whole page loads a minute is allowed: the first one
+  // must never lock the page out, or every fresh visit to the shared domain
+  // opens straight into the "retries in Ns" backoff. Only the load past the
+  // allowance starts the wait, counted from the earliest load in the window.
+  if (s.loads.length > LOADS) until = Math.max(until, s.loads[0] + W);
   if (until > t) s.until = until; else if (s.until) delete s.until;
   save(s);
   var shown = false;
